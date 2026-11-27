@@ -26,7 +26,7 @@ const LAUNCH_LOGO_WIDTH = 120;
 const config = {
   name: 'RydAid',
   slug: 'rydaid-app',
-  version: '1.0.5',
+  version: '1.0.6',
   orientation: 'portrait',
   icon: './assets/icon.png',
   splash: {
@@ -54,7 +54,7 @@ const config = {
     permissions: ['android.permission.ACCESS_LOCAL_NETWORK'],
     // Google Play requires a unique, increasing integer per upload. EAS remote
     // + autoIncrement on store/internal profiles bumps this; keep a floor here.
-    versionCode: 8,
+    versionCode: 9,
     softwareKeyboardLayoutMode: 'resize',
     usesCleartextTraffic: true,
     adaptiveIcon: {

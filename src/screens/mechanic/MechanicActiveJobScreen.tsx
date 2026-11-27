@@ -29,7 +29,10 @@ import { PendingJobStatusBanner } from '../../components/PendingJobStatusBanner'
 import { showAppToast } from '../../components/AppToast';
 import { HelpRequestMap } from '../../components/HelpRequestMap';
 import { MechanicInAppNavigateHint } from '../../components/MechanicInAppNavigateHint';
-import { fetchDrivingRoute, type MapCoord } from '../../utils/drivingDirections';
+import type { MapCoord } from '../../utils/drivingDirections';
+import { JobReportedWaiting, jobArrivedAt } from '../../components/JobReportedWaiting';
+import { useMovementHeading, useRoadRoute } from '../../hooks/useRoadRoute';
+import { isWithinArrivalRadius } from '../../utils/roadRoute';
 import { isImplausibleNavigationDistance } from '../../utils/mapNavigationCamera';
 import { HelpRequestPhotoGallery } from '../../components/HelpRequestPhotoGallery';
 import { PaymentPlanLine } from '../../components/JobPaymentCards';
@@ -109,6 +112,9 @@ export function MechanicActiveJobScreen({ route, navigation }: Props) {
   const [navigationActive, setNavigationActive] = useState(false);
   const [navigationRefitPulse, setNavigationRefitPulse] = useState(0);
   const [drivingRoute, setDrivingRoute] = useState<MapCoord[]>([]);
+  const autoArriveLock = useRef(false);
+  const arrivalInsideSince = useRef<number | null>(null);
+  const arrivalInsideCount = useRef(0);
   const pendingStatusRef = useRef<string | null>(null);
 
   const { config } = useAppConfig();
@@ -243,27 +249,25 @@ export function MechanicActiveJobScreen({ route, navigation }: Props) {
     !gpsMismatch &&
     (navigationActive || jobStatus === 'ON_THE_WAY');
 
+  const roadRoute = useRoadRoute(
+    mechanicMapPoint,
+    customerCoord,
+    shouldLoadDrivingRoute,
+    jobStatus,
+  );
+  const mechanicHeading = useMovementHeading(shouldLoadDrivingRoute ? mechanicMapPoint : null);
+
   useEffect(() => {
     if (!shouldLoadDrivingRoute) {
       setDrivingRoute([]);
       return;
     }
-    let cancelled = false;
-    void fetchDrivingRoute(mechanicMapPoint, customerCoord).then((path) => {
-      if (!cancelled) {
-        setDrivingRoute(path ?? []);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    shouldLoadDrivingRoute,
-    mechanicMapPoint?.latitude,
-    mechanicMapPoint?.longitude,
-    customerCoord?.latitude,
-    customerCoord?.longitude,
-  ]);
+    if (roadRoute && !roadRoute.approximate && roadRoute.coordinates.length > 1) {
+      setDrivingRoute(roadRoute.coordinates);
+    } else if (roadRoute?.approximate) {
+      setDrivingRoute([]);
+    }
+  }, [shouldLoadDrivingRoute, roadRoute]);
 
   useEffect(() => {
     if (!['ACCEPTED', 'ON_THE_WAY'].includes(jobStatus)) {
@@ -351,6 +355,71 @@ export function MechanicActiveJobScreen({ route, navigation }: Props) {
 
   const statusChangeLocked = acting || pendingStatus != null;
 
+  useEffect(() => {
+    if (jobStatus !== 'ON_THE_WAY' || autoArriveLock.current || acting || !mechanicMapPoint || !customerCoord) {
+      if (jobStatus !== 'ON_THE_WAY') {
+        arrivalInsideSince.current = null;
+        arrivalInsideCount.current = 0;
+        autoArriveLock.current = jobStatus === 'ARRIVED' || jobStatus === 'IN_PROGRESS' || jobStatus === 'COMPLETED';
+      }
+      return;
+    }
+    const meters =
+      roadRoute && !roadRoute.approximate && roadRoute.distanceKm != null
+        ? roadRoute.distanceKm * 1000
+        : haversineDistanceKm(
+            mechanicMapPoint.latitude,
+            mechanicMapPoint.longitude,
+            customerCoord.latitude,
+            customerCoord.longitude,
+          ) * 1000;
+    if (!isWithinArrivalRadius(meters, deviceCoords?.accuracy)) {
+      arrivalInsideSince.current = null;
+      arrivalInsideCount.current = 0;
+      return;
+    }
+    arrivalInsideCount.current += 1;
+    arrivalInsideSince.current = arrivalInsideSince.current ?? Date.now();
+    const longEnough = Date.now() - arrivalInsideSince.current >= 10000;
+    const twoFixes = arrivalInsideCount.current >= 2;
+    if (!longEnough && !twoFixes) {
+      const timer = setTimeout(() => {
+        arrivalInsideCount.current = Math.max(arrivalInsideCount.current, 2);
+        setNavigationRefitPulse((n) => n + 1);
+      }, 10000);
+      return () => clearTimeout(timer);
+    }
+    autoArriveLock.current = true;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const updated = await updateJobStatus(helpRequestId, 'ARRIVED');
+        if (cancelled) return;
+        setRequest(updated);
+        setConnectionLost(false);
+        showAppToast("You've arrived");
+      } catch {
+        if (!cancelled) {
+          autoArriveLock.current = false;
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    jobStatus,
+    acting,
+    mechanicMapPoint?.latitude,
+    mechanicMapPoint?.longitude,
+    customerCoord?.latitude,
+    customerCoord?.longitude,
+    roadRoute?.distanceKm,
+    roadRoute?.approximate,
+    deviceCoords?.accuracy,
+    helpRequestId,
+  ]);
+
   const startJourney = () => requestStatusChange('ON_THE_WAY');
 
   const openCompleteForm = () => {
@@ -370,13 +439,6 @@ export function MechanicActiveJobScreen({ route, navigation }: Props) {
     if (!request) return;
     setNavigationActive(true);
     setNavigationRefitPulse((n) => n + 1);
-    if (mechanicMapPoint && customerCoord) {
-      void fetchDrivingRoute(mechanicMapPoint, customerCoord).then((path) => {
-        if (path?.length) {
-          setDrivingRoute(path);
-        }
-      });
-    }
     showAppToast(
       gpsMismatch
         ? 'Zoomed to customer — set emulator GPS near the job to test routes.'
@@ -434,7 +496,18 @@ export function MechanicActiveJobScreen({ route, navigation }: Props) {
           showRouteLine={!!mechanicMapPoint}
           drivingRouteCoords={drivingRoute}
           navigationRefitPulse={navigationRefitPulse}
-          liveDistanceKm={gpsMismatch ? resolveTrackingDistanceKm(tracking) : displayDistanceKm}
+          liveDistanceKm={
+            !gpsMismatch && roadRoute && !roadRoute.approximate
+              ? roadRoute.distanceKm
+              : gpsMismatch
+                ? resolveTrackingDistanceKm(tracking)
+                : displayDistanceKm
+          }
+          liveBadgeLabel={!gpsMismatch ? roadRoute?.badgeText : null}
+          routeApproximate={roadRoute?.approximate}
+          mechanicHeading={mechanicHeading}
+          onFitBoth={() => setNavigationRefitPulse((n) => n + 1)}
+          onRecenter={() => setNavigationRefitPulse((n) => n + 1)}
           showLiveDistanceBadge={shareLiveWithCustomer && !gpsMismatch}
           zoomPreset="live"
         />
@@ -487,6 +560,12 @@ export function MechanicActiveJobScreen({ route, navigation }: Props) {
               {request.remarks ? ` · ${request.remarks}` : ''}
             </Text>
             <PaymentPlanLine request={request} />
+
+            <JobReportedWaiting
+              createdAt={request.created_at}
+              arrivedAt={jobArrivedAt(request)}
+              status={jobStatus}
+            />
 
             {emergencyOn && jobStatus !== 'COMPLETED' ? (
               <JobLifecycleStepper currentStatus={jobStatus} />
@@ -547,22 +626,13 @@ export function MechanicActiveJobScreen({ route, navigation }: Props) {
               </View>
             )}
             {jobStatus === 'ON_THE_WAY' && (
-              <View style={styles.actionRow}>
-                <Pressable
-                  style={[styles.navBtn, styles.actionHalf]}
-                  onPress={startNavigation}
-                  accessibilityLabel="Navigate to customer on map"
-                >
-                  <Text style={styles.navBtnText}>Navigate</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.primaryBtn, styles.actionHalf]}
-                  disabled={statusChangeLocked}
-                  onPress={() => requestStatusChange('ARRIVED')}
-                >
-                  <Text style={styles.primaryBtnText}>Arrived</Text>
-                </Pressable>
-              </View>
+              <Pressable
+                style={styles.navBtn}
+                onPress={startNavigation}
+                accessibilityLabel="Navigate to customer on map"
+              >
+                <Text style={styles.navBtnText}>Navigate</Text>
+              </Pressable>
             )}
             {jobStatus === 'ARRIVED' && (
               <Pressable
@@ -606,8 +676,8 @@ export function MechanicActiveJobScreen({ route, navigation }: Props) {
                 <Text style={styles.modalTitle}>Complete job</Text>
                 <Text style={styles.modalHint}>
                   {emergencyOn
-                    ? 'Enter what you did and the amount agreed with the customer. You will review a summary before submitting.'
-                    : 'Enter what you did and the final amount agreed with the customer.'}
+                    ? 'Enter what you did and the agreed service amount. The amount is for tracking only — RydAid does not deduct or move money. You will review a summary before submitting.'
+                    : 'Enter what you did and the service amount for tracking only. Payment (cash or wallet) is recorded separately — RydAid does not deduct anything.'}
                 </Text>
                 <TextInput
                   style={styles.input}
@@ -616,7 +686,7 @@ export function MechanicActiveJobScreen({ route, navigation }: Props) {
                   onChangeText={setServicePerformed}
                   multiline
                 />
-                <Text style={styles.fieldLabel}>Final amount</Text>
+                <Text style={styles.fieldLabel}>Service amount (required)</Text>
                 <TextInput
                   style={[styles.input, styles.amountInput]}
                   placeholder="₱0"
@@ -640,7 +710,7 @@ export function MechanicActiveJobScreen({ route, navigation }: Props) {
             ) : (
               <>
                 <Text style={styles.modalTitle}>Confirm completion</Text>
-                <Text style={styles.modalHint}>This amount is used for commissions and the customer receipt.</Text>
+                <Text style={styles.modalHint}>For tracking and the customer receipt only. RydAid does not deduct or move this money.</Text>
                 <View style={styles.summaryBox}>
                   <View style={styles.summaryRow}>
                     <Text style={styles.summaryLabel}>Customer</Text>

@@ -1,4 +1,5 @@
 import { GOOGLE_MAPS_API_KEY } from '../config';
+import { fetchOsrmDrivingRoute } from './roadRoute';
 
 export type MapCoord = { latitude: number; longitude: number };
 
@@ -42,7 +43,12 @@ export async function fetchDrivingRoute(
   destination: MapCoord,
 ): Promise<MapCoord[] | null> {
   if (!GOOGLE_MAPS_API_KEY) {
-    return null;
+    try {
+      const osrm = await fetchOsrmDrivingRoute(origin, destination);
+      return osrm.coordinates.length > 1 ? osrm.coordinates : null;
+    } catch {
+      return null;
+    }
   }
 
   const url =
@@ -54,17 +60,25 @@ export async function fetchDrivingRoute(
   try {
     const res = await fetch(url);
     if (!res.ok) {
-      return null;
+      throw new Error("directions http");
     }
     const data = (await res.json()) as {
       status?: string;
       routes?: { overview_polyline?: { points?: string } }[];
     };
     if (data.status !== 'OK' || !data.routes?.[0]?.overview_polyline?.points) {
-      return null;
+      throw new Error("directions empty");
     }
     const decoded = decodePolyline(data.routes[0].overview_polyline.points);
-    return decoded.length > 1 ? decoded : null;
+    if (decoded.length > 1) {
+      return decoded;
+    }
+  } catch {
+    /* fall through to OSRM */
+  }
+  try {
+    const osrm = await fetchOsrmDrivingRoute(origin, destination);
+    return osrm.coordinates.length > 1 ? osrm.coordinates : null;
   } catch {
     return null;
   }

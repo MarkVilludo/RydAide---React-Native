@@ -41,6 +41,8 @@ import { HelpJourneyTimeline } from '../../components/HelpJourneyTimeline';
 import { HelpRequestSearchingHero } from '../../components/HelpRequestSearchingHero';
 import { JobWorkDurationText } from '../../components/JobWorkDurationText';
 import { HelpRequestMap } from '../../components/HelpRequestMap';
+import { JobReportedWaiting, jobArrivedAt } from '../../components/JobReportedWaiting';
+import { useMovementHeading, useRoadRoute } from '../../hooks/useRoadRoute';
 import type { OwnerStackParamList } from '../../navigation/types';
 import {
   activeJourneyHeadline,
@@ -241,6 +243,24 @@ export function ActiveHelpRequestScreen({ route, navigation }: Props) {
 
   const liveDistanceKm = useMemo(() => liveDistanceKmForRequest(request), [request]);
 
+  const liveMechanicPoint = useMemo(
+    () => (request ? mechanicMapPointForOwner(request, mechanicDisplayName(request)) : null),
+    [request],
+  );
+  const liveCustomerPoint = useMemo(
+    () => (request ? { latitude: request.latitude, longitude: request.longitude } : null),
+    [request],
+  );
+  const liveRouteEnabled = Boolean(request && liveMechanicPoint && ownerShowsLiveMechanicMap(request));
+  const roadRoute = useRoadRoute(
+    liveMechanicPoint,
+    liveCustomerPoint,
+    liveRouteEnabled,
+    request ? jobStatusOf(request) : undefined,
+  );
+  const mechanicHeading = useMovementHeading(liveRouteEnabled ? liveMechanicPoint : null);
+  const [navigationRefitPulse, setNavigationRefitPulse] = useState(0);
+
   if (!request) {
     return (
       <View style={styles.loadingRoot}>
@@ -325,7 +345,20 @@ export function ActiveHelpRequestScreen({ route, navigation }: Props) {
             fill
             showMyLocation={false}
             showRouteLine={!!mechanicOnMap && showLiveMechanicMap}
-            liveDistanceKm={trackingDistanceKm ?? liveDistanceKm}
+            drivingRouteCoords={
+              roadRoute && !roadRoute.approximate && roadRoute.coordinates.length > 1
+                ? roadRoute.coordinates
+                : null
+            }
+            liveDistanceKm={
+              roadRoute && !roadRoute.approximate ? roadRoute.distanceKm : (trackingDistanceKm ?? liveDistanceKm)
+            }
+            liveBadgeLabel={showLiveMechanicMap && !workStarted ? roadRoute?.badgeText : null}
+            routeApproximate={roadRoute?.approximate}
+            mechanicHeading={mechanicHeading}
+            navigationRefitPulse={navigationRefitPulse}
+            onFitBoth={() => setNavigationRefitPulse((n) => n + 1)}
+            onRecenter={() => setNavigationRefitPulse((n) => n + 1)}
             showLiveDistanceBadge={!!mechanicOnMap && showLiveMechanicMap && !workStarted}
             liveDistanceBadgeVariant="owner"
             zoomPreset="live"
@@ -382,6 +415,13 @@ export function ActiveHelpRequestScreen({ route, navigation }: Props) {
                 {request.remarks ? ` · ${request.remarks}` : ''}
               </Text>
               <PaymentPlanLine request={request} prefix="You'll pay with" />
+
+              <JobReportedWaiting
+                createdAt={request.created_at}
+                arrivedAt={jobArrivedAt(request)}
+                status={jobStatusOf(request)}
+              />
+
 
               {workStarted ? (
                 <JobWorkDurationText
@@ -602,6 +642,13 @@ export function ActiveHelpRequestScreen({ route, navigation }: Props) {
               <Text style={styles.summaryText}>{vehicleWithDetails(request)}</Text>
               <Text style={styles.remarks}>{request.remarks}</Text>
               <PaymentPlanLine request={request} prefix="You'll pay with" />
+
+              <JobReportedWaiting
+                createdAt={request.created_at}
+                arrivedAt={jobArrivedAt(request)}
+                status={jobStatusOf(request)}
+              />
+
             </>
           )}
 

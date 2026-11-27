@@ -123,6 +123,7 @@ export interface HelpRequest {
   address_text: string | null;
   current_wave: number;
   created_at?: string;
+  arrived_at?: string | null;
   search_started_at?: string | null;
   accepted_at?: string | null;
   completed_at?: string | null;

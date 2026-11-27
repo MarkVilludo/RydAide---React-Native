@@ -1,7 +1,7 @@
 import * as Location from 'expo-location';
 import { useEffect, useState } from 'react';
 
-export type DeviceCoords = { latitude: number; longitude: number };
+export type DeviceCoords = { latitude: number; longitude: number; accuracy?: number | null };
 
 type Options = {
   /** Tighter GPS updates for live job maps (mechanic en route). */
@@ -20,12 +20,12 @@ async function readBestEffortPosition(): Promise<DeviceCoords | null> {
 
   try {
     const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-    return { latitude: current.coords.latitude, longitude: current.coords.longitude };
+    return { latitude: current.coords.latitude, longitude: current.coords.longitude, accuracy: current.coords.accuracy };
   } catch {
     try {
       const last = await Location.getLastKnownPositionAsync();
       if (last) {
-        return { latitude: last.coords.latitude, longitude: last.coords.longitude };
+        return { latitude: last.coords.latitude, longitude: last.coords.longitude, accuracy: last.coords.accuracy };
       }
     } catch {
       /* no fix available */
@@ -74,7 +74,7 @@ export function useDeviceLocation(enabled: boolean, options?: Options) {
             },
             (pos) => {
               if (!cancelled) {
-                setCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+                setCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy });
               }
             },
           );

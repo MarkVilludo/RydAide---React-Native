@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Dimensions, Platform, StyleSheet, Text, View } from 'react-native';
+import { Dimensions, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, Polyline, type Region } from 'react-native-maps';
 import { MAP_MARKER_IMAGES } from '../constants/mapMarkerAssets';
 import { useMapMarkers } from '../hooks/useMapMarkers';
@@ -50,6 +50,14 @@ type Props = {
   liveDistanceBadgeVariant?: 'default' | 'owner';
   showZoomControls?: boolean;
   zoomControlsBottomInset?: number;
+  /** Solid road path uses a casing; dashed fallback when this is true or coords are missing. */
+  routeApproximate?: boolean;
+  /** Overrides the default haversine distance badge, e.g. "1.6 km road · 4 min". */
+  liveBadgeLabel?: string | null;
+  mechanicHeading?: number | null;
+  onFitBoth?: () => void;
+  onRecenter?: () => void;
+  showRecenter?: boolean;
 };
 
 const ZOOM_IN_FACTOR = 0.58;
@@ -74,9 +82,16 @@ export function HelpRequestMap({
   liveDistanceBadgeVariant = 'default',
   showZoomControls,
   zoomControlsBottomInset,
+  routeApproximate = false,
+  liveBadgeLabel = null,
+  mechanicHeading = null,
+  onFitBoth,
+  onRecenter,
+  showRecenter = false,
 }: Props) {
   const mapRef = useRef<MapView>(null);
   const trackResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [needsRecenter, setNeedsRecenter] = useState(false);
   const markers = useMapMarkers();
   const customerLabel = requestPinLabel ?? markers.customer.label;
   const mechanicLabel = mechanicPinLabel ?? markers.mechanic.label;
@@ -229,6 +244,7 @@ export function HelpRequestMap({
   const onPanDrag = useCallback(() => {
     if (Date.now() >= ignoreUserGestureUntilRef.current) {
       userAdjustedViewRef.current = true;
+      setNeedsRecenter(true);
     }
   }, []);
 
@@ -247,7 +263,7 @@ export function HelpRequestMap({
     );
   }, [liveDistanceKm, mechanicCoord, requestCoord.latitude, requestCoord.longitude]);
 
-  const distanceBadge = formatMapDistanceKm(computedDistanceKm);
+  const distanceBadge = liveBadgeLabel || formatMapDistanceKm(computedDistanceKm);
   const ownerBadge = liveDistanceBadgeVariant === 'owner';
   const badgeTop = ownerBadge ? statusBarTopInset() + 48 : 10;
 
@@ -364,7 +380,7 @@ export function HelpRequestMap({
     drivingRouteCoords,
   ]);
 
-  const hasDrivingRoute = (drivingRouteCoords?.length ?? 0) > 1;
+  const hasDrivingRoute = !routeApproximate && (drivingRouteCoords?.length ?? 0) > 1;
 
   const pinDistanceKm =
     mechanicCoord != null
@@ -425,8 +441,17 @@ export function HelpRequestMap({
         {hasDrivingRoute ? (
           <Polyline
             coordinates={drivingRouteCoords!}
+            strokeColor="#0c4a6e"
+            strokeWidth={8}
+            zIndex={0}
+          />
+        ) : null}
+        {hasDrivingRoute ? (
+          <Polyline
+            coordinates={drivingRouteCoords!}
             strokeColor="#0284c7"
             strokeWidth={5}
+            zIndex={1}
           />
         ) : null}
 
@@ -462,7 +487,9 @@ export function HelpRequestMap({
           <Marker
             coordinate={mechanicMarkerCoord}
             anchor={{ x: 0.5, y: 0.5 }}
-            tracksViewChanges={tracksMarkers}
+            tracksViewChanges={tracksMarkers || mechanicHeading != null}
+            flat={mechanicHeading != null}
+            rotation={mechanicHeading ?? 0}
             title={mechanic?.title ?? mechanicLabel}
             description={
               overlapLayout?.pinsOverlapped
@@ -479,6 +506,39 @@ export function HelpRequestMap({
         <MapZoomControls onZoomIn={zoomIn} onZoomOut={zoomOut} bottomInset={zoomBottom} />
       ) : null}
 
+      {onFitBoth || (showRecenter && onRecenter) ? (
+        <View style={[styles.navFabs, { bottom: (zoomBottom ?? 16) + (showZoom ? 108 : 0) }]} pointerEvents="box-none">
+          {(showRecenter || needsRecenter) && onRecenter ? (
+            <Pressable
+              style={({ pressed }) => [styles.navFab, pressed && styles.navFabPressed]}
+              onPress={() => {
+                setNeedsRecenter(false);
+                userAdjustedViewRef.current = false;
+                onRecenter();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Recenter on my location"
+            >
+              <Text style={styles.navFabGlyph}>⊙</Text>
+            </Pressable>
+          ) : null}
+          {onFitBoth ? (
+            <Pressable
+              style={({ pressed }) => [styles.navFab, pressed && styles.navFabPressed]}
+              onPress={() => {
+                setNeedsRecenter(false);
+                userAdjustedViewRef.current = false;
+                onFitBoth();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Show both locations"
+            >
+              <Text style={styles.navFabGlyph}>⤢</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
       {showLiveDistanceBadge && distanceBadge && mechanicCoord ? (
         <View
           style={[
@@ -492,7 +552,13 @@ export function HelpRequestMap({
             {distanceBadge}
           </Text>
           <Text style={[styles.distanceApart, ownerBadge && styles.distanceApartOwner]}>
-            {overlapLayout?.pinsOverlapped ? 'same area · live' : 'apart · live'}
+            {routeApproximate
+              ? 'approximate'
+              : overlapLayout?.pinsOverlapped
+                ? 'same area · live'
+                : liveBadgeLabel
+                  ? 'live'
+                  : 'apart · live'}
           </Text>
         </View>
       ) : null}
@@ -511,6 +577,28 @@ const styles = StyleSheet.create({
   },
   missingKeyTitle: { fontSize: 16, fontWeight: '700', color: '#0f172a', marginBottom: 6 },
   missingKeyBody: { fontSize: 13, color: '#64748b', textAlign: 'center', lineHeight: 18 },
+  navFabs: {
+    position: 'absolute',
+    right: 12,
+    gap: 8,
+  },
+  navFab: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    shadowColor: '#0f172a',
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
+  navFabPressed: { opacity: 0.88, backgroundColor: '#e0f2fe' },
+  navFabGlyph: { fontSize: 18, fontWeight: '800', color: '#0f172a' },
   distanceBadge: {
     position: 'absolute',
     alignSelf: 'center',
