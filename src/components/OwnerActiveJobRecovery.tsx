@@ -15,7 +15,8 @@ export function OwnerActiveJobRecovery() {
   const coldStart = useRef(true);
 
   useEffect(() => {
-    if (user?.role !== 'owner') {
+    const activeRole = user?.active_role ?? user?.role;
+    if (activeRole !== 'owner') {
       return;
     }
 
@@ -23,7 +24,7 @@ export function OwnerActiveJobRecovery() {
       try {
         const pending = consumePendingNotificationNavigation();
         if (pending && pending.role === 'owner') {
-          await navigateFromNotification(user, pending);
+          await navigateFromNotification(user!, pending);
           return;
         }
 

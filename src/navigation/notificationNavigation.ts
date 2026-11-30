@@ -90,7 +90,8 @@ export async function navigateFromNotification(user: User, nav: PendingNotificat
     return;
   }
 
-  if (nav.role !== user.role) {
+  const activeRole = user.active_role ?? user.role;
+  if (nav.role !== activeRole) {
     return;
   }
 
@@ -98,7 +99,7 @@ export async function navigateFromNotification(user: User, nav: PendingNotificat
 
   if (helpRequestId != null) {
     try {
-      if (user.role === 'owner') {
+      if (activeRole === 'owner') {
         const request = await fetchHelpRequest(helpRequestId);
         const screen = isOwnerLiveHelpRequest(request) ? 'ActiveHelpRequest' : 'HelpRequestDetail';
         navigateOwnerStackScreen(screen, { helpRequestId });
@@ -134,7 +135,7 @@ export async function navigateFromNotification(user: User, nav: PendingNotificat
     }
   }
 
-  if (user.role === 'owner') {
+  if (activeRole === 'owner') {
     navigateOwnerStackScreen(
       nav.screen as keyof OwnerStackParamList,
       nav.params as OwnerStackParamList[keyof OwnerStackParamList],

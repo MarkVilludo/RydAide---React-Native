@@ -8,6 +8,10 @@ export interface User {
   /** Profile photo (newer servers). */
   avatar_url?: string | null;
   role: UserRole;
+  /** Active role (dual-role support). Falls back to `role` on older backends. */
+  active_role?: UserRole;
+  /** All roles this user has (dual-role support). Falls back to [role] on older backends. */
+  roles?: UserRole[];
   status: string;
   email_verified_at: string | null;
   created_at: string | null;

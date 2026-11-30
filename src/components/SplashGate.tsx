@@ -53,7 +53,8 @@ export function SplashGate({ children }: Props) {
 
   const authDone = !isLoading && !bootError;
   const showsDashboard = authDone && user != null && !!user.email_verified_at;
-  const hasRecovery = user?.role === 'owner' || user?.role === 'mechanic';
+  const activeRole = user?.active_role ?? user?.role;
+  const hasRecovery = activeRole === 'owner' || activeRole === 'mechanic';
 
   useEffect(() => {
     if (!showsDashboard) return;

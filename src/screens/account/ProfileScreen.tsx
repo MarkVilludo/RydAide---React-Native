@@ -26,6 +26,7 @@ import { fetchMechanicSubscription, type MechanicSubscriptionDetails } from '../
 import { fetchOwnerVehicles, savedVehicleDetailsLine, vehicleDisplayLabel, type OwnerVehicle } from '../../api/vehicles';
 import { showAppToast } from '../../components/AppToast';
 import { DrawerIcon, type DrawerIconName } from '../../components/DrawerIcons';
+import { RoleSwitcher } from '../../components/RoleSwitcher';
 import { useAuth } from '../../context/AuthContext';
 import { useAppConfig } from '../../hooks/useAppConfig';
 import type { MechanicStackParamList, OwnerStackParamList, ProfileParamList } from '../../navigation/types';
@@ -56,8 +57,9 @@ function memberSince(iso: string | null | undefined): string | null {
 
 /** Shared profile for owners and mechanics: personal + contact info, role summary, quick actions, account. */
 export function ProfileScreen({ navigation }: Props) {
-  const { user, signOut, setCurrentUser } = useAuth();
-  const isMechanic = user?.role === 'mechanic';
+  const { user, signOut, setCurrentUser, getActiveRole } = useAuth();
+  const activeRole = getActiveRole();
+  const isMechanic = activeRole === 'mechanic';
   const [editing, setEditing] = useState<EditField>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [resending, setResending] = useState(false);
@@ -170,9 +172,18 @@ export function ProfileScreen({ navigation }: Props) {
 
         <Card title="Personal information" onEdit={() => setEditing('name')} editLabel="Edit name">
           <Field label="Name" value={user.name} />
-          <Field label="Account type" value={isMechanic ? 'Mechanic' : 'Vehicle owner'} />
           {memberSince(user.created_at) ? <Field label="Member since" value={memberSince(user.created_at)!} last /> : null}
         </Card>
+
+        <RoleSwitcher
+          onNavigateToMechanicOnboarding={() => {
+            if (isMechanic) {
+              navigation.navigate('MechanicOnboarding' as any);
+            } else {
+              navigation.navigate('FindMechanic' as any);
+            }
+          }}
+        />
 
         <Card title="Contact information">
           {user.phone ? (

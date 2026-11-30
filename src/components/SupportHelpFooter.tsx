@@ -34,8 +34,9 @@ export function SupportHelpFooter({
   }
 
   const onContact = () => {
-    if (user?.role === 'owner' || user?.role === 'mechanic') {
-      navigateToContactSupport(user.role);
+    const activeRole = user?.active_role ?? user?.role;
+    if (activeRole === 'owner' || activeRole === 'mechanic') {
+      navigateToContactSupport(activeRole);
       return;
     }
     openSupportEmail(problemCategory, problemHint);
