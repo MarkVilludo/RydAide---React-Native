@@ -9,6 +9,7 @@ import {
   logout as apiLogout,
   register as apiRegister,
 } from '../api/auth';
+import { switchRole as apiSwitchRole } from '../api/userRoles';
 import type { AuthPayload } from '../api/types';
 import { unregisterPushToken } from '../api/pushTokens';
 import { getCurrentPushToken, setCurrentPushToken } from '../services/pushNotifications';
@@ -74,6 +75,10 @@ type AuthContextValue = {
   refreshUser: () => Promise<User>;
   /** Replace the signed-in user after a profile update (no refetch). */
   setCurrentUser: (user: User) => void;
+  /** Get the user's active role (with fallback to `role` for backward compatibility). */
+  getActiveRole: () => 'owner' | 'mechanic' | 'supplier' | 'admin' | null;
+  /** Switch the active role (dual-role support). */
+  switchUserRole: (role: 'owner' | 'mechanic') => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -205,6 +210,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const getActiveRole = useCallback(() => {
+    if (!user) return null;
+    return user.active_role ?? user.role;
+  }, [user]);
+
+  const switchUserRole = useCallback(async (role: 'owner' | 'mechanic') => {
+    if (!user) {
+      throw new Error('No user signed in');
+    }
+    try {
+      const result = await apiSwitchRole(role);
+      setUser({ ...user, active_role: result.active_role });
+      logger.info('Auth', 'Role switched', { from: user.active_role ?? user.role, to: result.active_role });
+    } catch (error) {
+      logger.error('Auth', 'switchUserRole failed', error);
+      throw error;
+    }
+  }, [user]);
+
   const signOut = useCallback(async () => {
     const pushToken = getCurrentPushToken();
     try {
@@ -239,8 +263,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signOut,
       refreshUser,
       setCurrentUser: setUser,
+      getActiveRole,
+      switchUserRole,
     }),
-    [user, isLoading, bootError, retryBootstrap, abandonSession, signIn, signInWithGoogle, signUp, signOut, refreshUser],
+    [user, isLoading, bootError, retryBootstrap, abandonSession, signIn, signInWithGoogle, signUp, signOut, refreshUser, getActiveRole, switchUserRole],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

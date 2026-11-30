@@ -64,7 +64,8 @@ export function ContactSupportScreen(_props: Props) {
   const [sending, setSending] = useState(false);
 
   const version = Constants.expoConfig?.version ?? '—';
-  const roleLabel = user?.role === 'mechanic' ? 'Mechanic' : 'Vehicle owner';
+  const activeRole = user?.active_role ?? user?.role;
+  const roleLabel = activeRole === 'mechanic' ? 'Mechanic' : 'Vehicle owner';
   const platform = `${Platform.OS === 'ios' ? 'iOS' : Platform.OS === 'android' ? 'Android' : Platform.OS} ${String(Platform.Version)}`;
 
   const categoryError = showErrors && !category ? 'Choose what the problem is about.' : null;

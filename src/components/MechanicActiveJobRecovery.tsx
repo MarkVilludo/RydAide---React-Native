@@ -14,7 +14,8 @@ export function MechanicActiveJobRecovery() {
   const coldStart = useRef(true);
 
   useEffect(() => {
-    if (user?.role !== 'mechanic') {
+    const activeRole = user?.active_role ?? user?.role;
+    if (activeRole !== 'mechanic') {
       return;
     }
 
@@ -22,7 +23,7 @@ export function MechanicActiveJobRecovery() {
       try {
         const pending = consumePendingNotificationNavigation();
         if (pending && pending.role === 'mechanic') {
-          await navigateFromNotification(user, pending);
+          await navigateFromNotification(user!, pending);
           return;
         }
 

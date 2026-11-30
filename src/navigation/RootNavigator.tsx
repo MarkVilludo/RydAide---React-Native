@@ -29,13 +29,15 @@ function AuthNavigator() {
 }
 
 export function RootNavigator() {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, getActiveRole } = useAuth();
 
   if (isLoading) {
     // The branded loading screen (SplashGate) covers this; render nothing that could flash
     // (previously a second "Signing you in…" spinner sat here).
     return <View style={{ flex: 1, backgroundColor: LAUNCH_BACKGROUND }} />;
   }
+
+  const activeRole = getActiveRole();
 
   return (
     <NavigationContainer ref={navigationRef}>
@@ -45,7 +47,7 @@ export function RootNavigator() {
           <RootStack.Screen name="Auth" component={AuthNavigator} />
         ) : !user.email_verified_at ? (
           <RootStack.Screen name="VerifyEmail" component={VerifyEmailScreen} />
-        ) : user.role === 'mechanic' ? (
+        ) : activeRole === 'mechanic' ? (
           <RootStack.Screen name="MechanicApp" component={MechanicNavigator} options={{ headerShown: false }} />
         ) : (
           <RootStack.Screen name="OwnerApp" component={OwnerNavigator} options={{ headerShown: false }} />
